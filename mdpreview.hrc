@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<hrc version="take5"
+  xmlns="http://colorer.sf.net/2003/hrc"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://colorer.sf.net/2003/hrc http://colorer.sf.net/2003/hrc.xsd">
+
+<!--
+  mdpreview.hrc - FarColorer type for the rendered Markdown preview (*.mdpv)
+  written by MarkdownPreview.lua (https://github.com/PiotrPolewczak/far-markdown-preview).
+
+  The macro removes the inline markup and paints emphasis, code, links,
+  headings and table headers itself. This type colors only the block
+  structure, with the regions of the stock markdown type, so the colors
+  follow the active FarColorer style:
+    - fenced code blocks, highlighted by language (stock markdown:fenced)
+    - box-drawn tables, list bullets, quote bars, horizontal rules
+-->
+
+<prototype name="mdpreview" group="scripts" description="Markdown preview (rendered)">
+  <filename>/\.mdpv$/i</filename>
+</prototype>
+
+<type name="mdpreview">
+
+<scheme name="mdpvRow">
+  <regexp match="/│/" region="markdown:ShownMark"/>
+</scheme>
+
+<scheme name="mdpreview">
+  <!-- ```lang ... ``` exactly as in a .md file -->
+  <inherit scheme="markdown:fenced"/>
+
+  <!-- tables drawn by the macro -->
+  <regexp match="/^\s*([┌├╞└╒][─═┬┼╪┴╤]*[┐┤╡┘╕])\s*$/" region1="markdown:Rule"/>
+  <block scheme="mdpvRow" start="/^\s*(│)?=/" end="/$/"/>
+
+  <!-- quote bar, list bullets and numbers, horizontal rule -->
+  <block scheme="mdpvQuote" region="markdown:QuoteText" start="/^(▌)?=/" end="/$/"/>
+  <regexp match="/^\s*([•◦▪]|\d+[.)])\s/" region1="markdown:ListMark"/>
+  <regexp match="/^(─+)$/" region1="markdown:Rule"/>
+</scheme>
+
+<scheme name="mdpvQuote">
+  <regexp match="/▌/" region="markdown:QuoteMark"/>
+</scheme>
+
+</type>
+</hrc>
