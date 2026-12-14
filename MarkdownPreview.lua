@@ -18,8 +18,9 @@
 --
 -- The preview is a temporary *.mdpv file (FarColorer type "mdpreview" from
 -- mdpreview.hrc colors its block structure); the inline colors are added by
--- this macro (editor.AddColor), assuming the blue console palette of the
--- FarColorer 'default' style. The file is deleted when its editor closes.
+-- this macro (editor.AddColor) from a palette matching the FarColorer console
+-- style (blue / black / white, see PALETTES). The file is deleted when its
+-- editor closes.
 --
 -- Install: copy to %FARPROFILE%\Macros\scripts\ and restart Far
 -- (or run "lm:load" in the command line).
@@ -486,17 +487,72 @@ end
 
 ---------------------------------------------------------------- output
 
--- console attributes (bg * 16 + fg) for the blue FarColorer 'default' style
-local FG = { strong = 0xF, em = 0xD, link = 0xA, url = 0x3, strike = 0x8, dim = 0x3,
-             task = 0xE, done = 0xA }
-local BG = { h1 = 0xB, h2 = 0x3, th = 0x9 }
+-- Colors: console attributes (background * 16 + foreground). One palette
+-- per FarColorer console style family; the palette follows the style chosen
+-- in FarColorer (HrdName), and MDPREVIEW_THEME (blue / black / white)
+-- overrides it. Edit a palette here to change the preview colors.
+--   bg        text background (as def:Text of the style)
+--   fg        inline styles on that background
+--   code      inline code (full attribute)
+--   h1..h4    heading lines; h1/h2 are bands across the window
+--   band      background of h2 band and table header row text color (fg)
+--   th, pipe  table header row: text and its │ separators
+--   alert     GitHub alert labels;  comment  HTML comment lines
+local PALETTES = {
+  blue = { bg = 0x1,
+           fg = { strong = 0xF, em = 0xD, link = 0xA, url = 0x3, strike = 0x8, dim = 0x3,
+                  task = 0xE, done = 0xA },
+           code = 0x0E, h1 = 0xB0, h2 = 0x3F, h3 = 0x1E, h4 = 0x1F,
+           band = { h2 = 0x3 }, th = 0x9F, pipe = 0x97,
+           alert = { NOTE = 0x1A, TIP = 0x1A, IMPORTANT = 0x1D, WARNING = 0x1E, CAUTION = 0x1C },
+           comment = 0x13 },
+  black = { bg = 0x0,
+           fg = { strong = 0xF, em = 0xD, link = 0xA, url = 0x3, strike = 0x8, dim = 0x8,
+                  task = 0xE, done = 0x2 },
+           code = 0x1E, h1 = 0xB0, h2 = 0x3F, h3 = 0x0E, h4 = 0x0F,
+           band = { h2 = 0x3 }, th = 0x1F, pipe = 0x17,
+           alert = { NOTE = 0x0B, TIP = 0x0A, IMPORTANT = 0x0D, WARNING = 0x0E, CAUTION = 0x0C },
+           comment = 0x08 },
+  white = { bg = 0xF,
+           fg = { strong = 0x0, em = 0x5, link = 0x2, url = 0x3, strike = 0x7, dim = 0x7,
+                  task = 0x6, done = 0x2 },
+           code = 0x71, h1 = 0x1F, h2 = 0x3F, h3 = 0xF1, h4 = 0xF0,
+           band = { h2 = 0x3 }, th = 0x70, pipe = 0x78,
+           alert = { NOTE = 0xF1, TIP = 0xF2, IMPORTANT = 0xF5, WARNING = 0xF6, CAUTION = 0xF4 },
+           comment = 0xF7 },
+}
+-- FarColorer console styles -> palette (others use "blue")
+local STYLE_PALETTE = { black = "black", hack = "black", mirror = "black",
+                        white = "white", gray = "white" }
+local FARCOLORER = "D2F36B62-A470-418D-83A3-ED7A3710E5B5"
+
+local function pick_palette()
+  local env = os.getenv("MDPREVIEW_THEME")
+  if env and PALETTES[string.lower(env)] then return PALETTES[string.lower(env)] end
+  if type(far) == "table" and far.CreateSettings and type(F) == "table" then
+    local ok, name = pcall(function()
+      local st = far.CreateSettings(FARCOLORER)
+      if not st then return nil end
+      local v = st:Get(0, "HrdName", F.FST_STRING)
+      st:Free()
+      return v
+    end)
+    if ok and type(name) == "string" then
+      return PALETTES[STYLE_PALETTE[string.lower(name)] or "blue"]
+    end
+  end
+  return PALETTES.blue
+end
+local P = pick_palette()
 
 local function attr(style, kind)
-  if style == "code" then return 0x0E end
+  if style == "code" then return P.code end
   if kind == "h1" then return nil end
-  local fg = FG[style]
+  local fg = P.fg[style]
   if not fg then return nil end
-  return (BG[kind] or 0x1) * 16 + fg
+  local bg = P.band[kind]
+  if kind == "th" then bg = math.floor(P.th / 16) end
+  return (bg or P.bg) * 16 + fg
 end
 
 local function new_doc() return { lines = {}, spans = {}, kinds = {} } end
@@ -522,7 +578,7 @@ end
 
 -- headings: the "#" marks are dropped; the line gets the heading color
 -- (H1/H2 as a band across the window), inline code keeps its own color
-local HEAD = { h1 = 0xB0, h2 = 0x3F, h3 = 0x1E, h4 = 0x1F }
+local HEAD = { h1 = P.h1, h2 = P.h2, h3 = P.h3, h4 = P.h4 }
 local function heading_line(segs, kind, W)
   local text, sp = build(segs, kind, "")
   if kind == "h1" or kind == "h2" then
@@ -767,8 +823,8 @@ local function render_table(D, src, first, last, W)
         pos = endpos + math.max(0, gap) + 3
       end
       local line = concat(parts)
-      -- header row: a band like the heading bands (white on blue)
-      if kind == "th" then spans = fill_line(line, spans, 0x9F, 0x97) end
+      -- header row: a band like the heading bands
+      if kind == "th" then spans = fill_line(line, spans, P.th, P.pipe) end
       emit(D, line, spans, kind)
     end
   end
@@ -844,9 +900,8 @@ local function starts_block(src, i, sofar)
 end
 
 local BULLETS = { "•", "◦", "▪" }
-local ALERTS = { NOTE = { T.NOTE, 0x1A }, TIP = { T.TIP, 0x1A },
-                 IMPORTANT = { T.IMPORTANT, 0x1D }, WARNING = { T.WARNING, 0x1E },
-                 CAUTION = { T.CAUTION, 0x1C } }
+local ALERTS = {}
+for k, a in pairs(P.alert) do ALERTS[k] = { T[k], a } end
 local QBAR = "▌ "
 
 local function hard_break(l) return sfind(l, "  $") or sfind(l, "\\$") end
@@ -921,7 +976,7 @@ function M.render(src, W, D)
     elseif sfind(l, "^%s*<!%-%-") then
       while i <= n do
         local x = src[i]
-        emit(D, x, { { 1, u16(x), 0x13 } }, "dim")
+        emit(D, x, { { 1, u16(x), P.comment } }, "dim")
         i = i + 1
         if sfind(x, "%-%->") then break end
       end

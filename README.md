@@ -46,7 +46,17 @@ Pass `-FarDir <folder>` if Far is not in Program Files. Without `mdpreview.hrc` 
 
 The macro parses the Markdown and writes the result to a temporary `*.mdpv` file, opens it in the editor, and adds the inline colors with `editor.AddColor`. FarColorer colors that file with the `mdpreview` type from `mdpreview.hrc`, which reuses the regions of the stock `markdown` type (and its fenced-code highlighting). The temporary file is deleted when the window closes.
 
-The inline colors assume the blue console palette of FarColorer's `default` style.
+## Colors
+
+The inline colors come from one of three palettes in `MarkdownPreview.lua` (`PALETTES`), matching FarColorer's console styles:
+
+| Palette | Used for FarColorer styles |
+|---|---|
+| `blue` | `default`, `blue`, and every other style |
+| `black` | `black`, `hack`, `mirror` |
+| `white` | `white`, `gray` |
+
+The macro reads the style name from FarColorer's settings. Set `MDPREVIEW_THEME=blue|black|white` to choose a palette yourself, or edit `PALETTES` to change the colors. Tables, lists, quotes and code blocks are colored by FarColorer, so they always follow the active style.
 
 ## Limits
 
