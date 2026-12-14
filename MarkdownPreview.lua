@@ -9,7 +9,7 @@
 --     bullets become  •  ◦  ▪, task items  ☐ / ☑, quotes get a  ▌  bar,
 --     horizontal rules become a line,
 --   * GFM tables are drawn with box characters, columns aligned and cells
---     wrapped, with a line between rows,
+--     wrapped (then with a line between rows),
 --   * headings lose their "#" marks: H1/H2 become colored bands, H3 yellow,
 --     H4-6 white; fenced code blocks stay as they are, so FarColorer still
 --     highlights code by language.
@@ -497,27 +497,28 @@ end
 --   h1..h4    heading lines; h1/h2 are bands across the window
 --   band      background of h2 band and table header row text color (fg)
 --   th, pipe  table header row: text and its │ separators
+--   frame     table borders and the │ of the other rows
 --   alert     GitHub alert labels;  comment  HTML comment lines
 local PALETTES = {
   blue = { bg = 0x1,
            fg = { strong = 0xF, em = 0xD, link = 0xA, url = 0x3, strike = 0x8, dim = 0x3,
                   task = 0xE, done = 0xA },
            code = 0x0E, h1 = 0xB0, h2 = 0x3F, h3 = 0x1E, h4 = 0x1F,
-           band = { h2 = 0x3 }, th = 0x9F, pipe = 0x97,
+           band = { h2 = 0x3 }, th = 0x9F, pipe = 0x97, frame = 0x13,
            alert = { NOTE = 0x1A, TIP = 0x1A, IMPORTANT = 0x1D, WARNING = 0x1E, CAUTION = 0x1C },
            comment = 0x13 },
   black = { bg = 0x0,
            fg = { strong = 0xF, em = 0xD, link = 0xA, url = 0x3, strike = 0x8, dim = 0x8,
                   task = 0xE, done = 0x2 },
            code = 0x1E, h1 = 0xB0, h2 = 0x3F, h3 = 0x0E, h4 = 0x0F,
-           band = { h2 = 0x3 }, th = 0x1F, pipe = 0x17,
+           band = { h2 = 0x3 }, th = 0x1F, pipe = 0x17, frame = 0x08,
            alert = { NOTE = 0x0B, TIP = 0x0A, IMPORTANT = 0x0D, WARNING = 0x0E, CAUTION = 0x0C },
            comment = 0x08 },
   white = { bg = 0xF,
            fg = { strong = 0x0, em = 0x5, link = 0x2, url = 0x3, strike = 0x7, dim = 0x7,
                   task = 0x6, done = 0x2 },
            code = 0x71, h1 = 0x1F, h2 = 0x3F, h3 = 0xF1, h4 = 0xF0,
-           band = { h2 = 0x3 }, th = 0x70, pipe = 0x78,
+           band = { h2 = 0x3 }, th = 0x70, pipe = 0x78, frame = 0xF8,
            alert = { NOTE = 0xF1, TIP = 0xF2, IMPORTANT = 0xF5, WARNING = 0xF6, CAUTION = 0xF4 },
            comment = 0xF7 },
 }
@@ -738,8 +739,8 @@ local function runs_text(runs)
   return concat(t)
 end
 
--- color a whole line: base attr everywhere, box pipes in their own attr,
--- the given spans on top; returns non-overlapping spans
+-- color a whole line: base attr everywhere (nil: no base), box pipes in
+-- their own attr, the given spans on top; returns non-overlapping spans
 local function fill_line(text, spans, base, pipe)
   local at, n = {}, 0
   for ch in sgmatch(text, CHAR) do
@@ -751,9 +752,11 @@ local function fill_line(text, spans, base, pipe)
   end
   local out = {}
   for i = 1, n do
-    local last = out[#out]
-    if last and last[3] == at[i] and last[2] == i - 1 then last[2] = i
-    else out[#out + 1] = { i, i, at[i] } end
+    if at[i] then
+      local last = out[#out]
+      if last and last[3] == at[i] and last[2] == i - 1 then last[2] = i
+      else out[#out + 1] = { i, i, at[i] } end
+    end
   end
   return out
 end
@@ -797,12 +800,25 @@ local function render_table(D, src, first, last, W)
   if avail < 4 * ncol then avail = 4 * ncol end
   local w = layout(nat, tot, mins, avail)
 
-  local function emit_row(r, kind)
+  -- wrap every cell first: lines between body rows only when a row wraps
+  local function wrap_row(r)
     local cl, h = {}, 1
     for c = 1, ncol do
       cl[c] = wrap_runs(r[c], w[c])
       if #cl[c] > h then h = #cl[c] end
     end
+    return { cl = cl, h = h }
+  end
+  local wrapped, tall = {}, false
+  for k, r in ipairs(rows) do
+    wrapped[k] = wrap_row(r)
+    if wrapped[k].h > 1 then tall = true end
+  end
+
+  local function frame(line) emit(D, line, { { 1, u16(line), P.frame } }) end
+
+  local function emit_row(wr, kind)
+    local cl, h = wr.cl, wr.h
     for k = 1, h do
       local parts, spans = { indent .. "│ " }, {}
       local pos = u16(parts[1])
@@ -823,25 +839,26 @@ local function render_table(D, src, first, last, W)
         pos = endpos + math.max(0, gap) + 3
       end
       local line = concat(parts)
-      -- header row: a band like the heading bands
-      if kind == "th" then spans = fill_line(line, spans, P.th, P.pipe) end
+      -- header row: a band like the heading bands; the │ in the frame color
+      if kind == "th" then spans = fill_line(line, spans, P.th, P.pipe)
+      else spans = fill_line(line, spans, nil, P.frame) end
       emit(D, line, spans, kind)
     end
   end
 
   if #D.lines > 0 and not blank(D.lines[#D.lines]) then emit(D, "") end
   if header then
-    emit(D, indent .. border(w, "╒", "═", "╤", "╕"))
-    emit_row(header, "th")
-    emit(D, indent .. border(w, "╞", "═", "╪", "╡"))
+    frame(indent .. border(w, "╒", "═", "╤", "╕"))
+    emit_row(wrap_row(header), "th")
+    frame(indent .. border(w, "╞", "═", "╪", "╡"))
   else
-    emit(D, indent .. border(w, "┌", "─", "┬", "┐"))
+    frame(indent .. border(w, "┌", "─", "┬", "┐"))
   end
-  for k, r in ipairs(rows) do
-    if k > 1 then emit(D, indent .. border(w, "├", "─", "┼", "┤")) end
-    emit_row(r, nil)
+  for k = 1, #rows do
+    if k > 1 and tall then frame(indent .. border(w, "├", "─", "┼", "┤")) end
+    emit_row(wrapped[k], nil)
   end
-  emit(D, indent .. border(w, "└", "─", "┴", "┘"))
+  frame(indent .. border(w, "└", "─", "┴", "┘"))
 end
 
 ---------------------------------------------------------------- blocks
